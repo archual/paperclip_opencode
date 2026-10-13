@@ -11,6 +11,7 @@ import {
   getAvailableConnectionMethod,
   getAvailableConnectionMethods,
   getAppDefinitionForUrl,
+  getAppStoreDefinition,
   getConnectableAppDefinition,
   getRecommendedConnectionMethod,
   recommendedDefaultsForApp,
@@ -27,6 +28,7 @@ import {
   SELF_SERVE_MCP_RESEARCH,
 } from "./self-serve-mcp-research.js";
 import { aiConnectionRouterAppDefinition } from "./ai-connection-router.js";
+import { aiProviderSetupPreset } from "./ai-provider-routing.js";
 import { appDefinitionSchema, appDefinitionsSchema } from "./validators/app-definition.js";
 
 const googleScope = (scope: string) =>
@@ -235,12 +237,38 @@ describe("AppDefinition catalog", () => {
   it("validates all Wave 1 definitions", () =>
     expect(() => appDefinitionsSchema.parse(APP_DEFINITIONS)).not.toThrow());
   it("lists model providers as regular tagged catalog entries", () => {
-    const slugs = ["openai", "anthropic", "openrouter", "xai", "google", "bedrock", "responses-api", "messages-api", "chat-completions-api", "local"];
+    const slugs = ["openai", "anthropic", "openrouter", "opencode-go", "xai", "google", "bedrock", "responses-api", "messages-api", "chat-completions-api", "local"];
     expect(APP_STORE_DEFINITIONS.filter(app => app.tags?.includes("model-provider")).map(app => app.slug).sort()).toEqual(slugs.sort());
     for (const slug of slugs) {
       const app = APP_STORE_DEFINITIONS.find(app => app.slug === slug)!;
       expect(app.methods.some(method => method.purpose === "ai" && method.transport === "runtime_auth")).toBe(true);
     }
+  });
+
+  it("exposes OpenCode Go as a first-class model-provider connector", () => {
+    const app = getAppStoreDefinition("opencode-go");
+    expect(app).not.toBeNull();
+    expect(app).toMatchObject({
+      name: "OpenCode Go",
+      categories: ["ai"],
+      tags: ["model-provider"],
+      urlPatterns: ["https://opencode.ai/*"],
+      branding: {
+        logoUrl: "/brands/apps/opencode-go.svg",
+        darkLogoUrl: "/brands/apps/opencode-go-dark.svg",
+      },
+      methods: [
+        {
+          key: "ai-api_key",
+          purpose: "ai",
+          transport: "runtime_auth",
+          auth: "api_key",
+          ai: { provider: "opencode-go", method: "api_key" },
+          keyPlacement: { location: "env", name: "OPENCODE_API_KEY" },
+        },
+      ],
+    });
+    expect(aiProviderSetupPreset("opencode-go")).toEqual({ provider: "opencode-go" });
   });
 
   it("contains every established provider plus the reviewed self-serve catalog", () => {
@@ -263,6 +291,8 @@ describe("AppDefinition catalog", () => {
         "sentry",
         "vercel",
         "anthropic",
+        "openrouter",
+        "opencode-go",
         "gmail",
         "google-drive",
         "google-docs",
@@ -845,7 +875,7 @@ describe("AppDefinition catalog", () => {
       "ticktick",
       "xero",
     ]);
-    expect(APP_STORE_DEFINITIONS).toHaveLength(68);
+    expect(APP_STORE_DEFINITIONS).toHaveLength(69);
     const connectableSlugs = new Set(
       CONNECTABLE_APP_DEFINITIONS.map((entry) => entry.slug),
     );

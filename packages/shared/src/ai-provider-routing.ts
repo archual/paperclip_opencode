@@ -143,7 +143,7 @@ export function aiConnectionCatalogSlug(provider: string, routing?: Pick<AiProvi
 
 /** Direct catalog setup presets; legacy gateway links still open their existing setup. */
 export function aiProviderSetupPreset(source: string | null): {
-  provider: "openrouter" | "bedrock" | "gateway" | "local" | "google";
+  provider: "openrouter" | "opencode-go" | "bedrock" | "gateway" | "local" | "google";
   protocol?: AiProviderRouting["protocol"];
   label?: string;
 } | undefined {
@@ -152,6 +152,7 @@ export function aiProviderSetupPreset(source: string | null): {
     case "messages-api": return { provider: "gateway", protocol: "messages", label: "Messages API" };
     case "chat-completions-api": return { provider: "gateway", protocol: "chat", label: "Chat Completions API" };
     case "google-ai": return { provider: "google" };
+    case "opencode-go": return { provider: "opencode-go" };
     case "google": case "openrouter": case "bedrock": case "gateway": case "local": return { provider: source };
     default: return undefined;
   }

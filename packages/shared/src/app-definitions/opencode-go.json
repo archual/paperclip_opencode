@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "slug": "opencode-go",
+  "name": "OpenCode Go",
+  "description": "Connect OpenCode Go accounts for your agents.",
+  "categories": [
+    "ai"
+  ],
+  "branding": {
+    "logoUrl": "/brands/apps/opencode-go.svg",
+    "darkLogoUrl": "/brands/apps/opencode-go-dark.svg"
+  },
+  "urlPatterns": [
+    "https://opencode.ai/*"
+  ],
+  "methods": [
+    {
+      "key": "ai-api_key",
+      "label": "OpenCode Go API key",
+      "purpose": "ai",
+      "transport": "runtime_auth",
+      "auth": "api_key",
+      "ai": {
+        "provider": "opencode-go",
+        "method": "api_key"
+      },
+      "grantKinds": [
+        "user",
+        "organization"
+      ],
+      "ownershipModes": [
+        "customer"
+      ],
+      "whenToUse": "Authenticate an agent with this account.",
+      "guidanceMd": "Use your personal account or an explicitly shared company account.",
+      "riskTier": "S3",
+      "credentialFields": [
+        {
+          "key": "apiKey",
+          "label": "API key",
+          "type": "password",
+          "required": true,
+          "placeholder": "Enter API key",
+          "secret": true
+        }
+      ],
+      "keyPlacement": {
+        "location": "env",
+        "name": "OPENCODE_API_KEY"
+      }
+    }
+  ],
+  "tags": [
+    "model-provider"
+  ]
+}
