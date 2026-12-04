@@ -169,5 +169,11 @@ export const heartbeatRuns = pgTable(
       sql`(${table.contextSnapshot} ->> 'taskKey')`,
       table.createdAt.desc(),
     ),
+    runtimeSchedulerRunningIdx: index("heartbeat_runs_running_idx")
+      .on(table.companyId, table.createdAt)
+      .where(sql`${table.status} = 'running'`),
+    runtimeSchedulerQueuedIdx: index("heartbeat_runs_queued_idx")
+      .on(table.companyId, table.createdAt)
+      .where(sql`${table.status} = 'queued'`),
   }),
 );

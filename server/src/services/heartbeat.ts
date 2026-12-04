@@ -559,6 +559,12 @@ import {
   isResolvedInteractionContinuationWakeContext,
 } from "../modules/run-dispatch/index.js";
 import {
+  createRuntimeScheduler,
+  resolveRuntimeSchedulerConfig,
+  type RuntimeSchedulerHealth,
+  type RuntimeSchedulerPumpResult,
+} from "../modules/runtime-scheduler/index.js";
+import {
   createWakeQueue,
   WakeQueueApplicationError,
   type IssueSnapshot as WakeQueueIssueSnapshot,
@@ -9701,6 +9707,44 @@ export function heartbeatService(
       BOUNDED_TRANSIENT_HEARTBEAT_RETRY_MAX_ATTEMPTS,
   });
   const runDispatch = createRunDispatch(db);
+
+  // Instance-wide admission scheduler. `heartbeat.ts` is its only caller: the
+  // module owns the DB-backed queue snapshot and advisory lock, while this
+  // service supplies the existing per-agent claim path and dependency rules.
+  const runtimeSchedulerConfig = resolveRuntimeSchedulerConfig(runtimeEnv);
+  const runtimeScheduler = createRuntimeScheduler(db, {
+    config: runtimeSchedulerConfig,
+    dependencyReader: {
+      readDependencyReadiness: async ({ companyId, issueIds }) => {
+        const readiness = await issuesSvc.listDependencyReadiness(
+          companyId,
+          issueIds,
+        );
+        const result = new Map<string, boolean>();
+        for (const issueId of issueIds) {
+          result.set(
+            issueId,
+            readiness.get(issueId)?.isDependencyReady ?? true,
+          );
+        }
+        return result;
+      },
+    },
+    dispatcher: {
+      startNextForAgent: async ({ agentId, maxClaims }) => {
+        const claimed = await startNextQueuedRunForAgentLegacy(agentId, {
+          maxClaims,
+        });
+        return claimed.map((run) => run.id);
+      },
+    },
+    logger: {
+      admission: (entry) =>
+        logger.info(entry, "runtime scheduler admission"),
+      warning: (entry) =>
+        logger.warn(entry, "runtime scheduler admission warning"),
+    },
+  });
 
   // Applies the post-commit effects a run-dispatch operation returns, on a
   // best-effort basis, exactly as this service publishes them for every
@@ -19784,6 +19828,15 @@ export function heartbeatService(
       });
     }
 
+    if (runtimeScheduler.config.mode === "enforce") {
+      try {
+        await runtimeScheduler.pump({ reason: "recovery", createdAfter: cutoff });
+      } catch (err) {
+        logger.error({ err }, "runtime scheduler recovery pump failed");
+      }
+      return;
+    }
+
     const queuedRuns = await db
       .select({ agentId: heartbeatRuns.agentId })
       .from(heartbeatRuns)
@@ -20097,7 +20150,10 @@ export function heartbeatService(
     }
   }
 
-  async function startNextQueuedRunForAgent(agentId: string) {
+  async function startNextQueuedRunForAgentLegacy(
+    agentId: string,
+    options: { maxClaims?: number } = {},
+  ) {
     if ((await getSchedulingSuppression()).suppressed) return [];
     const cutoff = await getWorktreeExecutionCutoff();
     // Cancelled after the start lock is released: cancelRunInternal promotes the
@@ -20121,7 +20177,10 @@ export function heartbeatService(
       const runningCount = await countRunningRunsForAgent(agentId);
       const availableSlots = Math.max(
         0,
-        policy.maxConcurrentRuns - runningCount,
+        Math.min(
+          policy.maxConcurrentRuns - runningCount,
+          options.maxClaims ?? Number.POSITIVE_INFINITY,
+        ),
       );
       if (availableSlots <= 0) return [];
 
@@ -20253,6 +20312,47 @@ export function heartbeatService(
       }
       return claimedRuns;
     }).finally(() => cancelRejectedQueuedRuns(rejectedClaims));
+  }
+
+  // Admission entry point used by every existing trigger. `off` and `shadow`
+  // keep the historical per-agent behavior (shadow also logs what enforce would
+  // admit); `enforce` routes the trigger through the instance-wide pump so the
+  // global cap is authoritative.
+  async function startNextQueuedRunForAgent(agentId: string) {
+    if (runtimeScheduler.config.mode === "enforce") {
+      try {
+        const createdAfter = await getWorktreeExecutionCutoff();
+        await runtimeScheduler.pump({ reason: "agent_slot", createdAfter });
+      } catch (err) {
+        logger.error(
+          { err, agentId },
+          "runtime scheduler pump failed; leaving queued runs in place",
+        );
+      }
+      return [];
+    }
+    if (runtimeScheduler.config.mode === "shadow") {
+      try {
+        const createdAfter = await getWorktreeExecutionCutoff();
+        await runtimeScheduler.pump({ reason: "agent_slot", createdAfter });
+      } catch (err) {
+        logger.warn(
+          { err, agentId },
+          "runtime scheduler shadow pump failed; continuing with legacy admission",
+        );
+      }
+    }
+    return startNextQueuedRunForAgentLegacy(agentId);
+  }
+
+  async function pumpRuntimeScheduler(
+    reason: string,
+  ): Promise<RuntimeSchedulerPumpResult> {
+    return runtimeScheduler.pump({ reason });
+  }
+
+  async function getRuntimeSchedulerHealth(): Promise<RuntimeSchedulerHealth> {
+    return runtimeScheduler.getHealth();
   }
 
   // Await every background heartbeat execution that is currently in flight. A
@@ -30514,6 +30614,9 @@ export function heartbeatService(
     retryScheduledRetryNow,
 
     resumeQueuedRuns,
+    pumpRuntimeScheduler,
+    getRuntimeSchedulerHealth,
+    runtimeSchedulerMode: runtimeScheduler.config.mode,
 
     scheduleBoundedRetry: async (
       runId: string,

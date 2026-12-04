@@ -2185,6 +2185,13 @@
       "when": 1791369071166,
       "tag": "0313_crazy_joseph",
       "breakpoints": true
+    },
+    {
+      "idx": 314,
+      "version": "7",
+      "when": 1796392769990,
+      "tag": "0314_funny_tarot",
+      "breakpoints": true
     }
   ]
 }

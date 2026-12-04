@@ -1,0 +1,3 @@
+-- paperclip:migration-safety-ignore large-create-index-not-concurrently: Drizzle migrations run transactionally, so CONCURRENTLY is unavailable. These partial indexes back the runtime scheduler's running count and queued-candidate FIFO scan; the one-time build lock is the lesser cost.
+CREATE INDEX "heartbeat_runs_running_idx" ON "heartbeat_runs" USING btree ("company_id","created_at") WHERE "heartbeat_runs"."status" = 'running';--> statement-breakpoint
+CREATE INDEX "heartbeat_runs_queued_idx" ON "heartbeat_runs" USING btree ("company_id","created_at") WHERE "heartbeat_runs"."status" = 'queued';

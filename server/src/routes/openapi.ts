@@ -1932,6 +1932,14 @@ registry.registerPath({
             }),
           )
           .optional(),
+        runtimeScheduler: z
+          .object({
+            mode: z.enum(["off", "shadow", "enforce"]),
+            running: z.number().int().nonnegative(),
+            cap: z.number().int().nonnegative(),
+            queued: z.number().int().nonnegative(),
+          })
+          .optional(),
         serverInfo: healthServerInfoSchema.optional(),
       }),
     ),

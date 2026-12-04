@@ -168,6 +168,7 @@ import {
 } from "./services/chat-publication-reconciliation.js";
 import { subscribeAllCompanyLiveEvents } from "./services/live-events.js";
 import { heartbeatService } from "./services/heartbeat.js";
+import type { RuntimeSchedulerHealth } from "./modules/runtime-scheduler/index.js";
 import { pluginLifecycleManager } from "./services/plugin-lifecycle.js";
 import { createPluginJobCoordinator } from "./services/plugin-job-coordinator.js";
 import {
@@ -484,6 +485,10 @@ export async function createApp(
     };
     databaseBackupService?: InstanceDatabaseBackupService;
     databaseBackupHealth?: InspectDatabaseBackupHealthOptions;
+    runtimeSchedulerHealth?: () =>
+      | RuntimeSchedulerHealth
+      | null
+      | Promise<RuntimeSchedulerHealth | null>;
     deploymentMode: DeploymentMode;
     deploymentExposure: DeploymentExposure;
     allowedHostnames: string[];
@@ -524,6 +529,7 @@ export async function createApp(
     authReady: opts.authReady,
     companyDeletionEnabled: opts.companyDeletionEnabled,
     databaseBackupHealth: opts.databaseBackupHealth,
+    runtimeSchedulerHealth: opts.runtimeSchedulerHealth,
     isWarmStandby,
   });
   const captureRawBody = (

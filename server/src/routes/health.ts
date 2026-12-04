@@ -41,6 +41,7 @@ import {
   removeHotRestartIntent,
   writeHotRestartIntent,
 } from "../services/hot-restart.js";
+import type { RuntimeSchedulerHealth } from "../modules/runtime-scheduler/index.js";
 
 function shouldExposeFullHealthDetails(
   actorType: "none" | "board" | "agent" | null | undefined,
@@ -128,6 +129,10 @@ export function healthRoutes(
     databaseBackupHealth?: InspectDatabaseBackupHealthOptions;
     runtimeEnv?: CloudInstanceEnv;
     isWarmStandby?: () => boolean;
+    /** Optional live snapshot of the instance-wide admission scheduler. */
+    runtimeSchedulerHealth?:
+      | (() => RuntimeSchedulerHealth | null | Promise<RuntimeSchedulerHealth | null>)
+      | undefined;
   } = {
     deploymentMode: "local_trusted",
     deploymentExposure: "private",
@@ -402,6 +407,12 @@ export function healthRoutes(
           return {};
         })
       : undefined;
+    const runtimeScheduler = opts.runtimeSchedulerHealth
+      ? await Promise.resolve(opts.runtimeSchedulerHealth()).catch((error) => {
+          logger.warn({ err: error }, "runtime scheduler health summary failed");
+          return null;
+        })
+      : undefined;
 
     if (!exposeFullDetails) {
       const redactedDatabaseBackup = databaseBackup ? redactedDatabaseBackupHealth(databaseBackup) : undefined;
@@ -417,6 +428,7 @@ export function healthRoutes(
         ...(redactedDatabaseBackup ? { databaseBackup: redactedDatabaseBackup } : {}),
         ...(redactedWarnings ? { warnings: redactedWarnings } : {}),
         ...(devServer ? { devServer } : {}),
+        ...(runtimeScheduler ? { runtimeScheduler } : {}),
         // Token-authorized probe on an otherwise redacted response: the control
         // plane needs readiness without a board session, and nothing else about
         // this instance becomes visible.
@@ -447,6 +459,7 @@ export function healthRoutes(
       ...(databaseBackup ? { databaseBackup } : {}),
       ...(warnings ? { warnings } : {}),
       ...(devServer ? { devServer } : {}),
+      ...(runtimeScheduler ? { runtimeScheduler } : {}),
       ...(workspaceReadiness ? { workspace: workspaceReadiness } : {}),
       ...(cloud ? { cloud } : {}),
       ...(hiddenSettings.length ? { hiddenSettings } : {}),
