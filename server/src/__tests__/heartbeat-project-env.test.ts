@@ -4,7 +4,9 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSkillMentionHref } from "@paperclipai/shared";
 import {
+  LOCAL_ADAPTER_PLATFORM_NODE_OPTIONS,
   LOW_TRUST_REVIEW_PRESET,
+  applyLocalAdapterPlatformDefaults,
   applyRunScopedMentionedSkillKeys,
   buildReferencedProjectRunObservability,
   buildRunWorkspaceHints,
@@ -1347,5 +1349,75 @@ describe("resolveManagedProjectWorkspaceDir isolation", () => {
 
     expect(`${dirLonger}${path.sep}`.startsWith(`${dir}${path.sep}`)).toBe(false);
     expect(`${dir}${path.sep}`.startsWith(`${dirLonger}${path.sep}`)).toBe(false);
+  });
+});
+
+describe("applyLocalAdapterPlatformDefaults", () => {
+  it("adds the platform NODE_OPTIONS heap ceiling to *_local adapter run env", () => {
+    const result = applyLocalAdapterPlatformDefaults(
+      { env: { FOO: "bar" } },
+      "opencode_local",
+    );
+    expect(result.env).toEqual({
+      FOO: "bar",
+      NODE_OPTIONS: LOCAL_ADAPTER_PLATFORM_NODE_OPTIONS,
+    });
+  });
+
+  it("keeps an explicit per-agent NODE_OPTIONS override", () => {
+    const result = applyLocalAdapterPlatformDefaults(
+      { env: { NODE_OPTIONS: "--max-old-space-size=2048" } },
+      "claude_local",
+    );
+    expect(result.env).toEqual({ NODE_OPTIONS: "--max-old-space-size=2048" });
+  });
+
+  it("leaves non-local adapters untouched", () => {
+    const config = { env: { FOO: "bar" } };
+    expect(applyLocalAdapterPlatformDefaults(config, "paperclip_runner")).toBe(
+      config,
+    );
+  });
+
+  it("adds the default through the run adapter config resolver", async () => {
+    const secretsSvc = {
+      resolveAdapterConfigForRuntime: vi.fn(async (_companyId, config) => ({
+        config,
+        secretKeys: new Set<string>(),
+        manifest: [],
+      })),
+    } as any;
+
+    const local = await resolveExecutionRunAdapterConfig({
+      companyId: "company-1",
+      adapterType: "opencode_local",
+      executionRunConfig: { env: { FOO: "bar" } },
+      projectEnv: null,
+      secretsSvc,
+    });
+    expect(local.resolvedConfig.env).toEqual({
+      FOO: "bar",
+      NODE_OPTIONS: LOCAL_ADAPTER_PLATFORM_NODE_OPTIONS,
+    });
+
+    const overridden = await resolveExecutionRunAdapterConfig({
+      companyId: "company-1",
+      adapterType: "claude_local",
+      executionRunConfig: { env: { NODE_OPTIONS: "--max-old-space-size=2048" } },
+      projectEnv: null,
+      secretsSvc,
+    });
+    expect(overridden.resolvedConfig.env).toEqual({
+      NODE_OPTIONS: "--max-old-space-size=2048",
+    });
+
+    const nonLocal = await resolveExecutionRunAdapterConfig({
+      companyId: "company-1",
+      adapterType: "paperclip_runner",
+      executionRunConfig: { env: { FOO: "bar" } },
+      projectEnv: null,
+      secretsSvc,
+    });
+    expect(nonLocal.resolvedConfig.env).toEqual({ FOO: "bar" });
   });
 });

@@ -1565,6 +1565,27 @@ function assertLowTrustEnvConfigAllowed(envValue: unknown, source: string) {
   }
 }
 
+// Local adapter CLIs inherit the server host's memory pressure. Give every
+// *_local run a heap ceiling unless the agent (or a project/routine env layer)
+// explicitly configured NODE_OPTIONS; the platform default is the lowest
+// precedence layer and must never override an explicit value.
+export const LOCAL_ADAPTER_PLATFORM_NODE_OPTIONS = "--max-old-space-size=5120";
+
+export function applyLocalAdapterPlatformDefaults(
+  resolvedConfig: Record<string, unknown>,
+  adapterType: string | null | undefined,
+): Record<string, unknown> {
+  if (!adapterType || !adapterType.endsWith("_local")) return resolvedConfig;
+  const env = parseObject(resolvedConfig.env);
+  if (Object.prototype.hasOwnProperty.call(env, "NODE_OPTIONS")) {
+    return resolvedConfig;
+  }
+  return {
+    ...resolvedConfig,
+    env: { ...env, NODE_OPTIONS: LOCAL_ADAPTER_PLATFORM_NODE_OPTIONS },
+  };
+}
+
 export async function resolveExecutionRunAdapterConfig(input: {
   managedAiCredentials?: boolean;
   companyId: string;
@@ -1949,7 +1970,10 @@ export async function resolveExecutionRunAdapterConfig(input: {
     }
   }
   return {
-    resolvedConfig,
+    resolvedConfig: applyLocalAdapterPlatformDefaults(
+      resolvedConfig,
+      input.adapterType,
+    ),
     secretKeys,
     secretManifest: [
       ...(environmentEnvResolution.manifest ?? []),
