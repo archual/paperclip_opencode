@@ -911,6 +911,9 @@ async function startServerWithDatabaseTeardown(
           alertFiles: databaseBackupAlertFiles,
         }
       : undefined,
+    runtimeSchedulerHealth: heartbeat
+      ? () => heartbeat.getRuntimeSchedulerHealth()
+      : undefined,
     deploymentMode: config.deploymentMode,
     deploymentExposure: config.deploymentExposure,
     allowedHostnames: config.allowedHostnames,
@@ -1146,6 +1149,7 @@ async function startServerWithDatabaseTeardown(
   }>) | null = null;
   let heartbeatSchedulerStopped = false;
   let heartbeatSchedulerInterval: ReturnType<typeof setInterval> | null = null;
+  let runtimeSchedulerInterval: ReturnType<typeof setInterval> | null = null;
   const heartbeatSchedulerInFlight = new Set<Promise<void>>();
   const trackHeartbeatSchedulerWork = (work: Promise<unknown>) => {
     let tracked: Promise<void>;
@@ -1837,6 +1841,21 @@ async function startServerWithDatabaseTeardown(
         logger.error({ err }, "heartbeat scheduler tick failed");
       }));
     });
+
+    // Safety net for a lost admission signal. The global cap is enforced by the
+    // DB advisory lock, so a periodic pump cannot over-admit; it only picks up
+    // slots released without a trigger. Skipped entirely when the scheduler is off.
+    if (heartbeat.runtimeSchedulerMode !== "off") {
+      runtimeSchedulerInterval = setInterval(() => {
+        if (heartbeatSchedulerStopped || isWarmStandby()) return;
+        trackHeartbeatSchedulerWork(
+          heartbeat.pumpRuntimeScheduler("interval").catch((err) => {
+            logger.error({ err }, "runtime scheduler interval pump failed");
+          }),
+        );
+      }, 7_000);
+      runtimeSchedulerInterval.unref?.();
+    }
   } else {
     // The heartbeat scheduler is disabled, but the orphan-sandbox cleanup sweep
     // is still required. A failed acquire can leak a paid provider sandbox, so
@@ -1952,6 +1971,10 @@ async function startServerWithDatabaseTeardown(
     if (heartbeatSchedulerInterval) {
       clearInterval(heartbeatSchedulerInterval);
       heartbeatSchedulerInterval = null;
+    }
+    if (runtimeSchedulerInterval) {
+      clearInterval(runtimeSchedulerInterval);
+      runtimeSchedulerInterval = null;
     }
 
     const heartbeatShutdown = await coordinateHeartbeatSchedulerShutdown({
