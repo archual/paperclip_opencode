@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSkillMentionHref } from "@paperclipai/shared";
 import {
+  LOCAL_ADAPTER_PLATFORM_BUN_JSC_FORCE_RAM_SIZE,
   LOCAL_ADAPTER_PLATFORM_NODE_OPTIONS,
   LOW_TRUST_REVIEW_PRESET,
   applyLocalAdapterPlatformDefaults,
@@ -1353,23 +1354,53 @@ describe("resolveManagedProjectWorkspaceDir isolation", () => {
 });
 
 describe("applyLocalAdapterPlatformDefaults", () => {
-  it("adds the platform NODE_OPTIONS heap ceiling to *_local adapter run env", () => {
+  it("uses BUN_JSC_forceRAMSize instead of NODE_OPTIONS for the Bun opencode adapter", () => {
     const result = applyLocalAdapterPlatformDefaults(
       { env: { FOO: "bar" } },
       "opencode_local",
     );
     expect(result.env).toEqual({
       FOO: "bar",
-      NODE_OPTIONS: LOCAL_ADAPTER_PLATFORM_NODE_OPTIONS,
+      BUN_JSC_forceRAMSize: LOCAL_ADAPTER_PLATFORM_BUN_JSC_FORCE_RAM_SIZE,
     });
+    expect(result.env).not.toHaveProperty("NODE_OPTIONS");
   });
 
-  it("keeps an explicit per-agent NODE_OPTIONS override", () => {
+  it("uses the NODE_OPTIONS heap ceiling for Node-based *_local adapters", () => {
+    const result = applyLocalAdapterPlatformDefaults(
+      { env: { FOO: "bar" } },
+      "claude_local",
+    );
+    expect(result.env).toEqual({
+      FOO: "bar",
+      NODE_OPTIONS: LOCAL_ADAPTER_PLATFORM_NODE_OPTIONS,
+    });
+    expect(result.env).not.toHaveProperty("BUN_JSC_forceRAMSize");
+  });
+
+  it("keeps an explicit per-agent NODE_OPTIONS override on a Node adapter", () => {
     const result = applyLocalAdapterPlatformDefaults(
       { env: { NODE_OPTIONS: "--max-old-space-size=2048" } },
       "claude_local",
     );
     expect(result.env).toEqual({ NODE_OPTIONS: "--max-old-space-size=2048" });
+  });
+
+  it("keeps an explicit per-agent BUN_JSC_forceRAMSize override on the Bun adapter", () => {
+    const result = applyLocalAdapterPlatformDefaults(
+      { env: { BUN_JSC_forceRAMSize: "8589934592" } },
+      "opencode_local",
+    );
+    expect(result.env).toEqual({ BUN_JSC_forceRAMSize: "8589934592" });
+  });
+
+  it("does not inject a Bun cap when the agent set an explicit NODE_OPTIONS", () => {
+    const result = applyLocalAdapterPlatformDefaults(
+      { env: { NODE_OPTIONS: "--max-old-space-size=2048" } },
+      "opencode_local",
+    );
+    expect(result.env).toEqual({ NODE_OPTIONS: "--max-old-space-size=2048" });
+    expect(result.env).not.toHaveProperty("BUN_JSC_forceRAMSize");
   });
 
   it("leaves non-local adapters untouched", () => {
@@ -1379,7 +1410,7 @@ describe("applyLocalAdapterPlatformDefaults", () => {
     );
   });
 
-  it("adds the default through the run adapter config resolver", async () => {
+  it("applies the adapter-aware default through the run adapter config resolver", async () => {
     const secretsSvc = {
       resolveAdapterConfigForRuntime: vi.fn(async (_companyId, config) => ({
         config,
@@ -1388,14 +1419,26 @@ describe("applyLocalAdapterPlatformDefaults", () => {
       })),
     } as any;
 
-    const local = await resolveExecutionRunAdapterConfig({
+    const bun = await resolveExecutionRunAdapterConfig({
       companyId: "company-1",
       adapterType: "opencode_local",
       executionRunConfig: { env: { FOO: "bar" } },
       projectEnv: null,
       secretsSvc,
     });
-    expect(local.resolvedConfig.env).toEqual({
+    expect(bun.resolvedConfig.env).toEqual({
+      FOO: "bar",
+      BUN_JSC_forceRAMSize: LOCAL_ADAPTER_PLATFORM_BUN_JSC_FORCE_RAM_SIZE,
+    });
+
+    const node = await resolveExecutionRunAdapterConfig({
+      companyId: "company-1",
+      adapterType: "claude_local",
+      executionRunConfig: { env: { FOO: "bar" } },
+      projectEnv: null,
+      secretsSvc,
+    });
+    expect(node.resolvedConfig.env).toEqual({
       FOO: "bar",
       NODE_OPTIONS: LOCAL_ADAPTER_PLATFORM_NODE_OPTIONS,
     });

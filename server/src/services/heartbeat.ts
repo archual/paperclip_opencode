@@ -1567,9 +1567,26 @@ function assertLowTrustEnvConfigAllowed(envValue: unknown, source: string) {
 
 // Local adapter CLIs inherit the server host's memory pressure. Give every
 // *_local run a heap ceiling unless the agent (or a project/routine env layer)
-// explicitly configured NODE_OPTIONS; the platform default is the lowest
-// precedence layer and must never override an explicit value.
+// explicitly configured one; the platform default is the lowest precedence
+// layer and must never override an explicit value.
+//
+// Node/V8 adapters honor `NODE_OPTIONS=--max-old-space-size`, but opencode runs
+// on Bun/JavaScriptCore and silently ignores the V8 flag, so its heap stays
+// unbounded and the run balloons until the OOM watchdog kills it (ARC-2037).
+// Bun reads `BUN_JSC_forceRAMSize` (bytes) instead, so pick the cap that
+// matches the adapter runtime. This is an env heuristic, not a hard cap.
 export const LOCAL_ADAPTER_PLATFORM_NODE_OPTIONS = "--max-old-space-size=5120";
+export const LOCAL_ADAPTER_PLATFORM_BUN_JSC_FORCE_RAM_SIZE = "4294967296"; // 4 GiB
+
+const LOCAL_ADAPTER_BUN_RUNTIME_TYPES: ReadonlySet<string> = new Set([
+  "opencode_local",
+]);
+
+export function usesLocalAdapterBunRuntime(
+  adapterType: string | null | undefined,
+): boolean {
+  return !!adapterType && LOCAL_ADAPTER_BUN_RUNTIME_TYPES.has(adapterType);
+}
 
 export function applyLocalAdapterPlatformDefaults(
   resolvedConfig: Record<string, unknown>,
@@ -1577,6 +1594,23 @@ export function applyLocalAdapterPlatformDefaults(
 ): Record<string, unknown> {
   if (!adapterType || !adapterType.endsWith("_local")) return resolvedConfig;
   const env = parseObject(resolvedConfig.env);
+  if (usesLocalAdapterBunRuntime(adapterType)) {
+    // A Bun run needs a JSC cap; a V8 NODE_OPTIONS cap would do nothing. Treat
+    // an explicit cap of either kind as operator intent and leave it alone.
+    if (
+      Object.prototype.hasOwnProperty.call(env, "BUN_JSC_forceRAMSize") ||
+      Object.prototype.hasOwnProperty.call(env, "NODE_OPTIONS")
+    ) {
+      return resolvedConfig;
+    }
+    return {
+      ...resolvedConfig,
+      env: {
+        ...env,
+        BUN_JSC_forceRAMSize: LOCAL_ADAPTER_PLATFORM_BUN_JSC_FORCE_RAM_SIZE,
+      },
+    };
+  }
   if (Object.prototype.hasOwnProperty.call(env, "NODE_OPTIONS")) {
     return resolvedConfig;
   }
