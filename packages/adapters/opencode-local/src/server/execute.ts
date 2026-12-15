@@ -52,6 +52,7 @@ import {
   readPaperclipRuntimeSkillEntries,
   readPaperclipIssueWorkModeFromContext,
   resolveLegacyPaperclipDesiredSkillNames,
+  resolveLocalAdapterBunRlimitAsBytes,
 } from "@paperclipai/adapter-utils/server-utils";
 import { isOpenCodeUnknownSessionError, parseOpenCodeJsonl, createOpenCodeJsonlParser } from "./parse.js";
 import {
@@ -231,6 +232,9 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
     legacyRemoteExecution: ctx.executionTransport?.remoteExecution,
   });
   const executionTargetIsRemote = adapterExecutionTargetIsRemote(executionTarget);
+  const localAddressSpaceLimitBytes = executionTargetIsRemote
+    ? null
+    : resolveLocalAdapterBunRlimitAsBytes(process.env);
 
   const promptTemplate = asString(
     config.promptTemplate,
@@ -668,6 +672,9 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
         onLog: accountingLog,
         runLogTail: paperclipBridge?.runLogTail,
         settleRunDisposition: paperclipBridge?.settleRunDisposition,
+        ...(localAddressSpaceLimitBytes != null
+          ? { addressSpaceLimitBytes: localAddressSpaceLimitBytes }
+          : {}),
       });
       // Parse any unterminated final record before deciding whether its usage
       // is complete. A clean exit alone cannot turn absent counters into zero.

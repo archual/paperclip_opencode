@@ -304,6 +304,12 @@ export interface AdapterExecutionTargetProcessOptions {
    */
   settleRunDisposition?: (() => DuplexBrokerRunDisposition) | null;
   localProcessSandbox?: LocalProcessSandboxOptions | null;
+  /**
+   * Local-only kernel address-space cap applied through a POSIX shell wrapper
+   * before exec. Ignored for SSH/sandbox targets, where the remote runner owns
+   * the process limits.
+   */
+  addressSpaceLimitBytes?: number | null;
 }
 
 export interface AdapterExecutionTargetShellOptions {
@@ -913,6 +919,9 @@ export async function runAdapterExecutionTargetProcess(
       ? sanitizeRemoteExecutionEnv(options.env)
       : options.env;
 
+  const isLocalTarget = target?.kind === "local" || !target;
+  const addressSpaceLimitBytes =
+    isLocalTarget ? options.addressSpaceLimitBytes : null;
   const result = await runChildProcess(runId, command, args, {
     cwd: options.cwd,
     env,
@@ -922,8 +931,11 @@ export async function runAdapterExecutionTargetProcess(
     onLog: options.onLog,
     onSpawn: options.onSpawn,
     terminalResultCleanup: options.terminalResultCleanup,
-    localProcessSandbox: target?.kind === "local" || !target ? options.localProcessSandbox : null,
+    localProcessSandbox: isLocalTarget ? options.localProcessSandbox : null,
     remoteExecution: adapterExecutionTargetToRemoteSpec(target),
+    ...(typeof addressSpaceLimitBytes === "number"
+      ? { addressSpaceLimitBytes }
+      : {}),
   });
   // Closing an SSH client on timeout/disconnect does not prove the remote
   // provider exited. SSH status 255 is transport failure, never a stop receipt.

@@ -284,6 +284,115 @@ describe("runAdapterExecutionTargetProcess", () => {
       }),
     );
   });
+
+  it("forwards the address-space limit to local process spawns", async () => {
+    const runChildProcessSpy = vi.spyOn(serverUtils, "runChildProcess").mockResolvedValue({
+      exitCode: 0,
+      signal: null,
+      timedOut: false,
+      stdout: "",
+      stderr: "",
+      pid: null,
+      startedAt: new Date().toISOString(),
+    });
+
+    await runAdapterExecutionTargetProcess(
+      "run-local-limit",
+      null,
+      "opencode",
+      ["run"],
+      {
+        cwd: "/tmp/local",
+        env: {},
+        timeoutSec: 5,
+        graceSec: 1,
+        onLog: async () => {},
+        addressSpaceLimitBytes: 12884901888,
+      },
+    );
+
+    expect(runChildProcessSpy).toHaveBeenCalledWith(
+      "run-local-limit",
+      "opencode",
+      ["run"],
+      expect.objectContaining({ addressSpaceLimitBytes: 12884901888 }),
+    );
+  });
+
+  it("does not forward the address-space limit to SSH or sandbox targets", async () => {
+    const runChildProcessSpy = vi.spyOn(serverUtils, "runChildProcess").mockResolvedValue({
+      exitCode: 0,
+      signal: null,
+      timedOut: false,
+      stdout: "",
+      stderr: "",
+      pid: null,
+      startedAt: new Date().toISOString(),
+    });
+
+    await runAdapterExecutionTargetProcess(
+      "run-ssh-limit",
+      {
+        kind: "remote",
+        transport: "ssh",
+        remoteCwd: "/srv/paperclip/workspace",
+        spec: {
+          host: "ssh.example.test",
+          port: 22,
+          username: "ssh-user",
+          remoteCwd: "/srv/paperclip/workspace",
+          remoteWorkspacePath: "/srv/paperclip/workspace",
+          privateKey: null,
+          knownHosts: null,
+          strictHostKeyChecking: true,
+        },
+      },
+      "opencode",
+      ["run"],
+      {
+        cwd: "/tmp/local",
+        env: {},
+        timeoutSec: 5,
+        graceSec: 1,
+        onLog: async () => {},
+        addressSpaceLimitBytes: 12884901888,
+      },
+    );
+    const sshOptions = runChildProcessSpy.mock.calls[0]?.[3] as Record<string, unknown>;
+    expect(sshOptions).not.toHaveProperty("addressSpaceLimitBytes");
+
+    const runnerExecute = vi.fn(async () => ({
+      exitCode: 0,
+      signal: null,
+      timedOut: false,
+      stdout: "",
+      stderr: "",
+      pid: null,
+      startedAt: new Date().toISOString(),
+    }));
+    await runAdapterExecutionTargetProcess(
+      "run-sandbox-limit",
+      {
+        kind: "remote",
+        transport: "sandbox",
+        remoteCwd: "/workspace",
+        runner: { execute: runnerExecute },
+      } as never,
+      "opencode",
+      ["run"],
+      {
+        cwd: "/tmp/local",
+        env: {},
+        timeoutSec: 5,
+        graceSec: 1,
+        onLog: async () => {},
+        addressSpaceLimitBytes: 12884901888,
+      },
+    );
+    expect(runnerExecute).toHaveBeenCalledWith(
+      expect.not.objectContaining({ addressSpaceLimitBytes: expect.anything() }),
+    );
+  });
 });
 
 describe("ensureAdapterExecutionTargetRuntimeCommandInstalled", () => {

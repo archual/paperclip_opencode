@@ -247,6 +247,82 @@ describe("OpenCode local skill injection", () => {
   });
 });
 
+describe("OpenCode local address-space limit", () => {
+  let configHome: string;
+
+  beforeEach(async () => {
+    configHome = await fs.mkdtemp(path.join(os.tmpdir(), "paperclip-opencode-rlimit-"));
+    vi.stubEnv("XDG_CONFIG_HOME", configHome);
+    vi.stubEnv("PAPERCLIP_BUN_RLIMIT_AS_BYTES", "");
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await fs.rm(configHome, { recursive: true, force: true });
+  });
+
+  async function runLocal(extraEnv: Record<string, string> = {}) {
+    const commandPath = path.join(configHome, "fake-opencode-rlimit");
+    await fs.writeFile(commandPath, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    runProcessMock.mockReset();
+    runProcessMock.mockResolvedValue(probeResult({
+      stdout: JSON.stringify({
+        type: "text",
+        sessionID: "session-rlimit",
+        part: { text: "done" },
+      }),
+    }));
+    await execute({
+      runId: "run-rlimit",
+      agent: {
+        id: "agent-1",
+        companyId: "company-1",
+        name: "OpenCode",
+        adapterType: "opencode_local",
+        adapterConfig: {},
+      },
+      runtime: {
+        sessionId: null,
+        sessionParams: null,
+        sessionDisplayId: null,
+        taskKey: null,
+      },
+      config: {
+        command: commandPath,
+        cwd: configHome,
+        model: "openai/gpt-5",
+        env: {
+          OPENCODE_ALLOW_ALL_MODELS: "1",
+          ...extraEnv,
+        },
+      },
+      context: {},
+      onLog: async () => {},
+    });
+    const executionCall = runProcessMock.mock.calls.at(-1)!;
+    expect(executionCall[3]).toContain("run");
+    return executionCall[4] as { addressSpaceLimitBytes?: number };
+  }
+
+  it("passes the 12 GiB RLIMIT_AS default to local opencode runs", async () => {
+    const options = await runLocal();
+    expect(options.addressSpaceLimitBytes).toBe(12884901888);
+  });
+
+  it("passes the operator override from the server environment", async () => {
+    vi.stubEnv("PAPERCLIP_BUN_RLIMIT_AS_BYTES", "8589934592");
+    const options = await runLocal();
+    expect(options.addressSpaceLimitBytes).toBe(8589934592);
+  });
+
+  it("ignores an adapterConfig.env attempt to change the limit", async () => {
+    const options = await runLocal({
+      PAPERCLIP_BUN_RLIMIT_AS_BYTES: "2147483648",
+    });
+    expect(options.addressSpaceLimitBytes).toBe(12884901888);
+  });
+});
+
 describe("ensureRemoteOpenCodeModelConfiguredAndAvailable", () => {
   afterEach(() => {
     delete process.env.OPENCODE_ALLOW_ALL_MODELS;
