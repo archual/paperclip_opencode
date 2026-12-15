@@ -77,6 +77,52 @@ export const UNMANAGED_BACKGROUND_TASK_STOP_REASON =
 export const UNMANAGED_BACKGROUND_TASK_LIVENESS_REASON =
   "unmanaged background task stopped; no durable live path";
 
+// Hard per-process kernel backstop for local Bun/opencode runs. JSC's
+// BUN_JSC_forceRAMSize is only a GC heuristic, so Bun can still overshoot
+// before the watchdog reacts (ARC-2037, ARC-2065, ADR ARC-1845 §12).
+// The default matches the watchdog's 12 GiB per-process RSS ceiling. An
+// operator may override it from the server process environment; invalid
+// values fall back to the default so a typo cannot disable the cap.
+export const LOCAL_ADAPTER_BUN_RLIMIT_AS_DEFAULT_BYTES = 12884901888; // 12 GiB
+export const LOCAL_ADAPTER_BUN_RLIMIT_AS_ENV = "PAPERCLIP_BUN_RLIMIT_AS_BYTES";
+
+export function resolveLocalAdapterBunRlimitAsBytes(
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const raw = env[LOCAL_ADAPTER_BUN_RLIMIT_AS_ENV];
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (/^\d+$/.test(trimmed)) {
+    const parsed = Number(trimmed);
+    if (Number.isSafeInteger(parsed) && parsed >= 1024) return parsed;
+  }
+  return LOCAL_ADAPTER_BUN_RLIMIT_AS_DEFAULT_BYTES;
+}
+
+// Wraps a POSIX spawn target in a shell that applies RLIMIT_AS and then execs
+// the real command. `exec` keeps the shell's PID, process group, stdio, and
+// signal target unchanged, so timeout/process-group kill semantics still hit
+// the adapter process itself.
+export function buildPosixAddressSpaceLimitSpawnTarget(
+  command: string,
+  args: string[],
+  limitBytes: number,
+): { command: string; args: string[] } {
+  if (!Number.isSafeInteger(limitBytes) || limitBytes < 1024) {
+    throw new Error(`Invalid address space limit: ${limitBytes} bytes`);
+  }
+  const limitKiB = Math.floor(limitBytes / 1024);
+  return {
+    command: "sh",
+    args: [
+      "-c",
+      `ulimit -v ${limitKiB} || exit 1; exec "$@"`,
+      "sh",
+      command,
+      ...args,
+    ],
+  };
+}
+
 export interface TerminalResultCleanupEvidence {
   kind: "terminal_result_cleanup";
   stopped: true;
@@ -4701,6 +4747,7 @@ export async function runChildProcess(
     stdin?: string;
     remoteExecution?: RemoteExecutionSpec | null;
     localProcessSandbox?: LocalProcessSandboxOptions | null;
+    addressSpaceLimitBytes?: number | null;
   },
 ): Promise<RunProcessResult> {
   const onLogError =
@@ -4741,7 +4788,21 @@ export async function runChildProcess(
         for (const [key, value] of Object.entries(childEnv)) {
           if (value === undefined) delete childEnv[key];
         }
-        const child = spawn(target.command, target.args, {
+        const limitBytes = opts.addressSpaceLimitBytes;
+        const spawnTarget =
+          typeof limitBytes === "number" &&
+          process.platform !== "win32" &&
+          !opts.remoteExecution
+            ? {
+                ...target,
+                ...buildPosixAddressSpaceLimitSpawnTarget(
+                  target.command,
+                  target.args,
+                  limitBytes,
+                ),
+              }
+            : target;
+        const child = spawn(spawnTarget.command, spawnTarget.args, {
           cwd: target.cwd ?? opts.cwd,
           env: childEnv,
           detached: process.platform !== "win32",

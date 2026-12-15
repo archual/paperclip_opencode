@@ -605,6 +605,8 @@ import {
   type SessionCompactionPolicy,
 } from "@paperclipai/adapter-utils";
 import {
+  LOCAL_ADAPTER_BUN_RLIMIT_AS_DEFAULT_BYTES,
+  LOCAL_ADAPTER_BUN_RLIMIT_AS_ENV,
   readPaperclipSkillSyncPreference,
   selectPaperclipTaskMarkdown,
   UNMANAGED_BACKGROUND_TASK_LIVENESS_REASON,
@@ -1577,6 +1579,13 @@ function assertLowTrustEnvConfigAllowed(envValue: unknown, source: string) {
 // matches the adapter runtime. This is an env heuristic, not a hard cap.
 export const LOCAL_ADAPTER_PLATFORM_NODE_OPTIONS = "--max-old-space-size=5120";
 export const LOCAL_ADAPTER_PLATFORM_BUN_JSC_FORCE_RAM_SIZE = "4294967296"; // 4 GiB
+// Kernel-enforced per-run RLIMIT_AS for local Bun/opencode processes. Unlike
+// BUN_JSC_forceRAMSize, this is a hard cap. Operator override comes from the
+// server process env and cannot be set through an agent's adapterConfig.env.
+export const LOCAL_ADAPTER_PLATFORM_BUN_RLIMIT_AS_BYTES =
+  LOCAL_ADAPTER_BUN_RLIMIT_AS_DEFAULT_BYTES;
+export const LOCAL_ADAPTER_PLATFORM_BUN_RLIMIT_AS_ENV =
+  LOCAL_ADAPTER_BUN_RLIMIT_AS_ENV;
 
 const LOCAL_ADAPTER_BUN_RUNTIME_TYPES: ReadonlySet<string> = new Set([
   "opencode_local",

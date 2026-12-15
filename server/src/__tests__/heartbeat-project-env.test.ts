@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSkillMentionHref } from "@paperclipai/shared";
 import {
   LOCAL_ADAPTER_PLATFORM_BUN_JSC_FORCE_RAM_SIZE,
+  LOCAL_ADAPTER_PLATFORM_BUN_RLIMIT_AS_BYTES,
+  LOCAL_ADAPTER_PLATFORM_BUN_RLIMIT_AS_ENV,
   LOCAL_ADAPTER_PLATFORM_NODE_OPTIONS,
   LOW_TRUST_REVIEW_PRESET,
   applyLocalAdapterPlatformDefaults,
@@ -1354,6 +1356,13 @@ describe("resolveManagedProjectWorkspaceDir isolation", () => {
 });
 
 describe("applyLocalAdapterPlatformDefaults", () => {
+  it("pins the Bun RLIMIT_AS default to 12 GiB with the operator override env name", () => {
+    expect(LOCAL_ADAPTER_PLATFORM_BUN_RLIMIT_AS_BYTES).toBe(12884901888);
+    expect(LOCAL_ADAPTER_PLATFORM_BUN_RLIMIT_AS_ENV).toBe(
+      "PAPERCLIP_BUN_RLIMIT_AS_BYTES",
+    );
+  });
+
   it("uses BUN_JSC_forceRAMSize instead of NODE_OPTIONS for the Bun opencode adapter", () => {
     const result = applyLocalAdapterPlatformDefaults(
       { env: { FOO: "bar" } },
